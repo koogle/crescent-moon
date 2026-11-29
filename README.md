@@ -5,20 +5,27 @@ detection on a camera or a video file, with the 4-bit version running in the bro
 
 **Fast object detection from a small vision-language model via slots.**
 
-Small vision-language models (VLMs) detect objects by decoding coordinates one token at
-a time, with one prompt per category, so latency grows with both the number of
-categories and the number of objects. We post-train a *frozen* 1.9B-parameter
-Moondream 2 with slot heads appended after the image tokens. They are filled in a single
-forward pass and read through the model's own coordinate, size and vocabulary heads.
+![Crescent Moon precision, recall, COCO F1, and VOC F1 against latency](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/paper-fig1-speed.png)
 
-On 500 COCO val2017 images the head reaches F1 0.707 at IoU 0.5 in 0.09 s per image
-(Moondream 3.1, 9B: 0.700 in 0.21 s), and 0.718 when it also reads a 2×2 grid of tiles,
-which brings its recall of objects smaller than one feature-grid cell to Moondream's
-level. On Pascal VOC 2007, which none of the models was tuned on, it scores F1 0.858
-against Moondream 3.1's 0.857. With all 80 categories requested it needs about 59× less
-time per image, which makes continuous detection on streamed video practical. An
-auxiliary masked-diffusion denoising loss, category prompts, size-weighted losses and
-teacher-only labels do not help; we report what did and did not work.
+> **Demo video (public domain, Louis Lumière 1896):**
+> [Watch Crescent Moon (rank 128, all 80 classes) on *Départ de cyclistes* (1896)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4)
+
+### Abstract
+
+During pretraining, small vision-language models (VLMs) learn a visual understanding of
+the world, but due to the causal generation of responses VLMs are often too slow for
+object detection. Inspired by diffusion-based drafting for language models, we implement
+VLM object detection as a one-pass task: we add learnable slots to a frozen Moondream 2
+model (1.9B), fill them in a single forward pass, and decode them through the model's
+existing representations. We train a set of low-rank adapters and a linear objectness
+head (predicting whether a slot holds an object) on 46k COCO and 17.7k teacher-labelled
+images, and demonstrate that the result matches Moondream 3.1 (9.3B) F1, in less than
+half the time on COCO val2017 (0.090 s vs. 0.204 s). It ties 3.1 on unseen Pascal VOC
+2007 (0.857 vs. 0.862). Contrary to a dedicated model such as YOLO11x, this detector is
+more robust to domain shift. Because of its flat sub-100 ms latency we can use it for
+continuous detection on video streams regardless of category count. We found small-object
+recall to be worse than either Moondream model, but we can close this gap through tiling,
+which is a lever to trade off speed against recall.
 
 - Results: [`docs/results.md`](docs/results.md) (overview) and
   [`docs/training-log.md`](docs/training-log.md) (every run, negative results included).
