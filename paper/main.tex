@@ -68,19 +68,15 @@
 ] {%
   {\sffamily\bfseries\small Abstract}\\[3pt]
   \small
-  Small vision-language models (VLMs) learn broad visual understanding during pretraining,
-  but remain too slow for object detection. Inspired by diffusion-based drafting for
-  language models, we implement VLM object detection as a one-pass task: we append 48
-  learnable slots to a frozen Moondream~2 (1.9B), fill them in a single forward pass, and
-  decode them through the model's existing coordinate, size, and vocabulary heads.
-  Training only slot-level low-rank adapters and a linear objectness head with a Hungarian
-  set loss on 46k COCO and 17.7k teacher-labelled images, the resulting head matches
-  Moondream~3.1 (9.3B) F1 in less than half the time on COCO val2017 (0.090\,s vs.\
-  0.204\,s) and ties it on unseen Pascal VOC 2007 (0.857 vs.\ 0.862). Unlike dedicated detectors
-  such as YOLO11x, it stays robust under domain shift on COCO-O, and its flat sub-100\,ms
-  latency makes continuous detection on streamed video practical regardless of category
-  count. Small-object recall lags Moondream, a gap we can close with tiling, giving a
-  trade-off between speed and recall.%
+  During pretraining Small vision-language models (VLMs) learn a visual understanding of the world, but due to the causual generation of responses VLMs are often too slow for object detection. Inspired by diffusion-based drafting for
+  language models, we implement VLM object detection as a one-pass task: we add learnable slots to a frozen Moondream~2 model (1.9B), fill them in a single forward pass, and decode them through the model's existing representations.
+  We train a set of low-rank adapters and a linear objectness head on 46k COCO and 17.7k teacher-labelled images, and demonstrate that the result matches
+  Moondream~3.1 (9.3B) F1, in less than half the time on COCO val2017 (0.090\,s vs.\
+  0.204\,s). It ties 3.1 on unseen Pascal VOC 2007 (0.857 vs.\ 0.862). Contrary to a dedicated model such as YOLO11x, this detector is more robust to domain shift.
+  Because of it's flat sub-100\,ms latency we can use it for continuous detection on video streams regardless of category
+  count.
+  We found small-object recall to be worse than either Moondream model, but we can close this gap through tiling, which is a lever to
+  trade off speed against recall.%
 };
 \end{tikzpicture}
 \vspace{0.6em}
