@@ -331,7 +331,7 @@ through Moondream~2's frozen coordinate, size, and vocabulary heads. A linear ob
 is empty. We considered this the first step of masked-diffusion decoding~\citep{sahoo2024mdlm,nie2025llada}, where all
 blank positions are predicted together, but we found that one pass already saturates on quality.
 
-Moondream~2 itself stays frozen during training and we train the slot embeddings, the objectness layer,
+Moondream is frozen during training and we train slot embeddings, an objectness layer,
 and rank-64 (or rank-128) LoRA adapters~\citep{hu2022lora} which are active at the slot positions
 (50M or 100M parameters). Inspired by DETR~\citep{carion2020detr}, Hungarian
 matching pairs each labelled box with the closest slot during training. Paired slots are supervised with coordinate and label cross-entropy plus L1 and
@@ -352,10 +352,6 @@ are chosen on 500 held-out COCO val2017 images.
 
 \begin{table*}[t]
 \centering\small\setlength{\tabcolsep}{8pt}
-\caption{F1$_{.5}$ across four test sets and COCO latency (one L40S). Moondream is
-prompted with present ground-truth classes, while YOLO and Crescent Moon (CM, rank 128) run
-unprompted. Table~\ref{tab:baselines} adds more baselines.}
-\label{tab:main}
 \begin{tabular}{@{}lccccr@{}}
 \toprule
 Model & COCO & VOC & COCO-O & Generated & s/img \\
@@ -368,6 +364,10 @@ YOLO11x & \textbf{.721} & .843 & .520 & .734 & \textbf{.018} \\
 \rowcolor{rowtint} CM, with tiles & .711 & .849 & .775 & .791 & .223 \\
 \bottomrule
 \end{tabular}
+\caption{F1$_{.5}$ across four test sets and COCO latency (one L40S). Moondream is
+prompted with present ground-truth classes, while YOLO and Crescent Moon (CM, rank 128) run
+unprompted. Table~\ref{tab:baselines} adds more baselines.}
+\label{tab:main}
 \end{table*}
 
 \section{Experiments}
@@ -438,7 +438,7 @@ model tracks as it detects. We would expect this to reduce the vision-encoder dr
 tiles. Passing the previous frame's boxes as partially revealed slots would let each slot stay with its
 object across frames.
 
-Finally, moving beyond COCO's 80 classes to larger or open-vocabulary label spaces with longer multi-token phrases is a natural next step; we expect longer, more diverse labels to be where multi-step diffusion refinement begins to matter.
+Additionally, moving beyond COCO's 80 classes to larger or open-vocabulary labels is a clear next step. We expect multi-step diffusion refinement to matter more for longer, more diverse labels with multi-token phrases.
 
 \bibliographystyle{abbrvnat}\bibliography{references}
 
