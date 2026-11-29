@@ -7,8 +7,13 @@ detection on a camera or a video file, with the 4-bit version running in the bro
 
 ![Crescent Moon precision, recall, COCO F1, and VOC F1 against latency](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/paper-fig1-speed.png)
 
-> **Demo video (public domain, Louis Lumière 1896):**
-> [Watch Crescent Moon (rank 128, all 80 classes) on *Départ de cyclistes* (1896)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4)
+### Demo Video
+
+*Crescent Moon (rank 128, all 80 COCO classes, 1-frame persistence tracker) on Louis Lumière's public-domain film [Départ de cyclistes (1896)](https://commons.wikimedia.org/wiki/File:D%C3%A9part_de_cyclistes_-_Film_1896.webm) — click to play MP4:*
+
+[![Crescent Moon on Départ de cyclistes (1896)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896-preview.jpg)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4)
+
+<video src="https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4" controls width="100%"></video>
 
 ### Abstract
 
@@ -26,6 +31,12 @@ more robust to domain shift. Because of its flat sub-100 ms latency we can use i
 continuous detection on video streams regardless of category count. We found small-object
 recall to be worse than either Moondream model, but we can close this gap through tiling,
 which is a lever to trade off speed against recall.
+
+### Precision–Recall & Area Under the PR Curve (AUC)
+
+![Precision–recall curves on COCO and Pascal VOC](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/selection-precision-recall.png)
+
+![Area under the precision–recall curve across trained slot models](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/selection-areas.png)
 
 - Results: [`docs/results.md`](docs/results.md) (overview) and
   [`docs/training-log.md`](docs/training-log.md) (every run, negative results included).

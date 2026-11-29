@@ -98,13 +98,6 @@
   stile/.style={cSlot, fill=white, draw=cSlot, line width=1.1pt},
   ptlab/.style={font=\tiny\sffamily, text=ink},
 ]
-% Shared legend centered above the 4 panels
-\node[anchor=center] at (7.6, 3.05) {%
-  \tikz[baseline=-0.5ex]{\fill[cMD2] (0,0.09)--(0.09,0)--(0,-0.09)--(-0.09,0)--cycle;}\;Moondream 2\qquad
-  \tikz[baseline=-0.5ex]{\fill[cMD3] (0,0.09)--(0.09,0)--(0,-0.09)--(-0.09,0)--cycle;}\;Moondream 3.1\qquad
-  \tikz[baseline=-0.5ex]{\fill[cSlot] (0,0) circle (0.085);}\;CM, fast\qquad
-  \tikz[baseline=-0.5ex]{\draw[cSlot, fill=white, line width=1pt] (0,0) circle (0.08);}\;CM, tiled (2$\times$2)%
-};
 
 % Helper macro: draw one panel at x-offset #1
 % Panel width = 3.2cm (x: 0..0.25s => 12.8 cm/s), height = 2.1cm
@@ -224,8 +217,14 @@
   \node[ptlab, anchor=south] at (2.586,1.580) {.922};
 \end{scope}
 
-% Shared x-axis label
+% Shared x-axis label and legend centered below the 4 panels
 \node[font=\scriptsize\sffamily, text=muted] at (7.6, -0.45) {Seconds per image on one L40S};
+\node[anchor=center] at (7.6, -0.95) {%
+  \tikz[baseline=-0.5ex]{\fill[cMD2] (0,0.09)--(0.09,0)--(0,-0.09)--(-0.09,0)--cycle;}\;Moondream 2\qquad
+  \tikz[baseline=-0.5ex]{\fill[cMD3] (0,0.09)--(0.09,0)--(0,-0.09)--(-0.09,0)--cycle;}\;Moondream 3.1\qquad
+  \tikz[baseline=-0.5ex]{\fill[cSlot] (0,0) circle (0.085);}\;CM, fast\qquad
+  \tikz[baseline=-0.5ex]{\draw[cSlot, fill=white, line width=1pt] (0,0) circle (0.08);}\;CM, tiled (2$\times$2)%
+};
 \end{tikzpicture}}
 \captionof{figure}{Precision and recall at IoU 0.5 against latency per image on COCO and Pascal VOC 2007.}
 \label{fig:speed}
