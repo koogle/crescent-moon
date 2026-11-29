@@ -68,12 +68,12 @@
 ] {%
   {\sffamily\bfseries\small Abstract}\\[3pt]
   \small
-  During pretraining Small vision-language models (VLMs) learn a visual understanding of the world, but due to the causual generation of responses VLMs are often too slow for object detection. Inspired by diffusion-based drafting for
+  During pretraining, small vision-language models (VLMs) learn a visual understanding of the world, but due to the causal generation of responses VLMs are often too slow for object detection. Inspired by diffusion-based drafting for
   language models, we implement VLM object detection as a one-pass task: we add learnable slots to a frozen Moondream~2 model (1.9B), fill them in a single forward pass, and decode them through the model's existing representations.
   We train a set of low-rank adapters and a linear objectness head on 46k COCO and 17.7k teacher-labelled images, and demonstrate that the result matches
   Moondream~3.1 (9.3B) F1, in less than half the time on COCO val2017 (0.090\,s vs.\
   0.204\,s). It ties 3.1 on unseen Pascal VOC 2007 (0.857 vs.\ 0.862). Contrary to a dedicated model such as YOLO11x, this detector is more robust to domain shift.
-  Because of it's flat sub-100\,ms latency we can use it for continuous detection on video streams regardless of category
+  Because of its flat sub-100\,ms latency we can use it for continuous detection on video streams regardless of category
   count.
   We found small-object recall to be worse than either Moondream model, but we can close this gap through tiling, which is a lever to
   trade off speed against recall.%
@@ -234,28 +234,26 @@
 }]
 
 \section{Introduction}
-Object detection has been one of the core applications of machine learning for over a
-decade. Vision-language models can also localise objects by emitting coordinate
-tokens~\citep{chen2022pix2seq}, but decoding is sequential and conditioned on a prompt.
-Moondream~2's \texttt{detect}~\citep{moondream} takes three decoder steps per box and one
-call per phrase, so latency grows with both the number of categories and the number of
-objects. That makes VLMs impractical for fast detection, especially when no prompt is
-given.
+Object detection is one of the core use cases of machine learning for over a
+decade. Vision-language models (VLM) localise objects by emitting coordinate
+tokens~\citep{chen2022pix2seq}, but their causal nature means decoding is sequential and prompt conditioned.
+For example, Moondream~2's \texttt{detect}~\citep{moondream} applies three decoder steps per box and one
+call per phrase, so latency grows with the number of objects in the images and the number of possible categories. This makes VLMs impractical for fast detection.
 
-Set prediction (DETR~\citep{carion2020detr}) takes a different approach: a fixed set of
-queries each returns a box or ``no object'' in one pass, and underpins modern real-time
+Set prediction (DETR~\citep{carion2020detr}) follows a different approach: a fixed set of
+queries each returns a box or ``no object''. It underpins modern real-time
 detectors like RF-DETR~\citep{robinson2026rfdetr}. Inspired by masked-diffusion drafting
 in language models~\citep{sahoo2024mdlm,nie2025llada}, we ask whether a similar parallel
-approach lets a small VLM perform fast object detection.
+approach lets a small VLM perform object detection fast.
 
-We append 48 slots to a frozen Moondream~2 and train 50--100M adapter parameters
-(Section~\ref{sec:method}). A single pass is enough, as extra diffusion steps
-do not improve quality. The head matches Moondream~3.1 (9.3B)~\citep{moondream31} on COCO
+We append 48 slots to a frozen Moondream~2 and train 50--100M low rank adapter parameters
+(Section~\ref{sec:method}) for object detection. We found a single pass is enough, as extra diffusion steps
+do not improve detection quality. The detection head matches Moondream~3.1 (9.3B)~\citep{moondream31} on COCO
 and VOC in $2.3\times$ and $1.5\times$ less time (Fig.~\ref{fig:speed},
-Table~\ref{tab:main}), and its runtime does not depend on the number of categories, which
+Table~\ref{tab:main}). Importantly the runtime does not depend on the number of categories, which
 makes continuous detection on streamed video practical (Table~\ref{tab:video}). The main
-trade-offs are fewer very small objects unless it also reads tiles, and a fixed 80-class
-COCO vocabulary. The aim is reliable rather than exhaustive detection.
+drawback is it detects fewer very small objects, except we add tiles as an input, and a fixed 80-class
+COCO vocabulary. Our goal with Crescent Moon is reliable rather than exhaustive detection.
 
 \begin{figure*}[t]
 \centering
@@ -328,12 +326,10 @@ one forward pass.}
 Moondream~2 turns an image into 730 visual tokens. We append 48 learnable empty slots
 after them, each six positions wide: centre $x$, centre $y$, size, and three label tokens
 (enough for every COCO class, Fig.~\ref{fig:architecture}). One forward pass
-fills all slots at once. Instead of adding new box or class heads, we read the slots
-through Moondream~2's frozen coordinate, size, and vocabulary heads. The only new output
-is a linear objectness layer per slot that predicts whether the slot holds an object or
-is empty. This is the first step of masked-diffusion
-decoding~\citep{sahoo2024mdlm,nie2025llada}, where all
-blank positions are predicted together, except we stop after one step.
+fills all slots. Rather than adding new box or class heads, we read the slots
+through Moondream~2's frozen coordinate, size, and vocabulary heads. A linear objectness layer is the only new output - it predicts whether a slot holds an object or
+is empty. We considered this the first step of masked-diffusion decoding~\citep{sahoo2024mdlm,nie2025llada}, where all
+blank positions are predicted together, but we found that one pass already saturates on quality.
 
 Moondream~2 itself stays frozen. We train only the slot embeddings, the objectness layer,
 and rank-64 or rank-128 LoRA adapters~\citep{hu2022lora} active at the slot positions
