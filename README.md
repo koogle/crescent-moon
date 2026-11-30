@@ -1,21 +1,20 @@
 # Crescent Moon
 
-[![Demo on Huggingface](https://huggingface.co/datasets/huggingface/badges/resolve/main/open-in-hf-spaces-sm.svg)](https://huggingface.co/spaces/jfrick/crescent-moon) live
-detection on a camera or a video file, with the 4-bit version running in the browser and streamed video support.
+Fast object detection from a small vision-language model via slots.
 
-**Fast object detection from a small vision-language model via slots.**
+[![Demo on Huggingface](https://huggingface.co/datasets/huggingface/badges/resolve/main/open-in-hf-spaces-sm.svg)](https://huggingface.co/spaces/jfrick/crescent-moon)
 
 ![Crescent Moon precision, recall, COCO F1, and VOC F1 against latency](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/paper-fig1-speed.png)
 
 ### Demo Video
 
-*Crescent Moon (rank 128, all 80 COCO classes, 1-frame persistence tracker) on Louis Lumière's public-domain film [Départ de cyclistes (1896)](https://commons.wikimedia.org/wiki/File:D%C3%A9part_de_cyclistes_-_Film_1896.webm) — click to play MP4:*
+*Rank 128, all 80 COCO classes, 1-frame persistence tracker config on Louis Lumière's [Départ de cyclistes (1896)](https://commons.wikimedia.org/wiki/File:D%C3%A9part_de_cyclistes_-_Film_1896.webm):*
 
 [![Crescent Moon on Départ de cyclistes (1896)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896-preview.jpg)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4)
 
 <video src="https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4" controls width="100%"></video>
 
-*Out-of-distribution animation: YOLO11x (left, 12 ms/pass) vs. Crescent Moon (right, rank 128 fast, 86 ms/pass, 1-frame persistence tracker) on the public-domain 1941 cartoon [Superman: The Mad Scientist](https://archive.org/details/superman-fleischer-brothers-animated-series-1941-1943) — click to play MP4:*
+*Out-of-distribution animation example: YOLO11x (left, 12 ms/pass) vs. Crescent Moon (right, rank 128 fast, 86 ms/pass, 1-frame persistence tracker) on [Superman: The Mad Scientist (1941)](https://archive.org/details/superman-fleischer-brothers-animated-series-1941-1943):*
 
 [![YOLO11x vs. Crescent Moon on Superman: The Mad Scientist (1941)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/examples-superman.jpg)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/superman_1941_yolo_vs_cm.mp4)
 
