@@ -15,6 +15,12 @@ detection on a camera or a video file, with the 4-bit version running in the bro
 
 <video src="https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/crescent-moon-demo-1896.mp4" controls width="100%"></video>
 
+*Out-of-distribution animation: YOLO11x (left, 12 ms/pass) vs. Crescent Moon (right, rank 128 fast, 86 ms/pass, 1-frame persistence tracker) on the public-domain 1941 cartoon [Superman: The Mad Scientist](https://archive.org/details/superman-fleischer-brothers-animated-series-1941-1943) — click to play MP4:*
+
+[![YOLO11x vs. Crescent Moon on Superman: The Mad Scientist (1941)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/examples-superman.jpg)](https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/superman_1941_yolo_vs_cm.mp4)
+
+<video src="https://huggingface.co/jfrick/crescent-moon/resolve/main/assets/superman_1941_yolo_vs_cm.mp4" controls width="100%"></video>
+
 ### Abstract
 
 During pretraining, small vision-language models (VLMs) learn a visual understanding of

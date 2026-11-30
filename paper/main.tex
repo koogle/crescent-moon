@@ -27,6 +27,7 @@
 \usepackage{tikz}
 \usetikzlibrary{positioning,calc,arrows.meta}
 \usepackage{etoolbox}
+\usepackage{float}
 
 \linespread{1.04}
 \captionsetup{font={small,sf},labelfont={bf,color=ink},textfont={color=muted},skip=5pt}
@@ -51,7 +52,7 @@
 {\raggedright
 {\LARGE\sffamily\bfseries Crescent Moon: One-Pass Object Detection\\ from a Small Vision-Language Model\par}
 \vspace{0.45em}
-{\normalsize\sffamily Jakob Frick \quad\textcolor{muted}{Radiant AI} \quad\textcolor{muted}{\texttt{jakob@radiantai.com}}\par}
+{\normalsize\sffamily Jakob Frick \quad\textcolor{muted}{TBD Company} \quad\textcolor{muted}{\texttt{jakob@tbdcompany.ai}}\par}
 \vspace{0.25em}
 {\small\sffamily
 \textbf{Code:} \href{https://github.com/koogle/crescent-moon}{\texttt{github.com/koogle/crescent-moon}} \quad
@@ -70,11 +71,9 @@
   \small
   During pretraining, small vision-language models (VLMs) learn a visual understanding of the world, but due to the causal generation of responses VLMs are often too slow for object detection. Inspired by diffusion-based drafting for
   language models, we implement VLM object detection as a one-pass task: we add learnable slots to a frozen Moondream~2 model (1.9B), fill them in a single forward pass, and decode them through the model's existing representations.
-  We train a set of low-rank adapters and a linear objectness head (predicting whether a slot holds an object) on 46k COCO and 17.7k teacher-labelled images, and demonstrate that the result matches
-  Moondream~3.1 (9.3B) F1, in less than half the time on COCO val2017 (0.090\,s vs.\
-  0.204\,s). It ties 3.1 on unseen Pascal VOC 2007 (0.857 vs.\ 0.862). Contrary to a dedicated model such as YOLO11x, this detector is more robust to domain shift.
-  Because of its flat sub-100\,ms latency we can use it for continuous detection on video streams regardless of category
-  count.
+  We train a set of low-rank adapters and a linear objectness head (predicting whether a slot holds an object) on 46k COCO and 17.7k teacher-labelled images.
+  On our COCO val2017 evaluation split, Crescent Moon achieves 0.696 F1 at IoU 0.5 in 90\,ms per image on one L40S, predicting across a fixed 80-class vocabulary without per-image class prompts. Moondream~3.1 (9.3B), prompted with the ground-truth classes present in each image, achieves 0.684 in 204\,ms. On unseen Pascal VOC 2007, Crescent Moon scores 0.857 versus Moondream~3.1's 0.862 (50\,ms vs.\ 96\,ms). Contrary to a dedicated model such as YOLO11x, this detector is more robust to domain shift.
+  Because its latency does not grow with the number of categories (90\,ms/image on COCO and 104\,ms/frame on two tested MOT17 street scenes on one L40S), it is practical for continuous detection on video streams.
   We found small-object recall to be worse than either Moondream model, but we can close this gap through tiling, which is a lever to
   trade off speed against recall.%
 };
@@ -233,27 +232,6 @@
 }]
 
 \section{Introduction}
-Object detection has been one of the core use cases of machine learning for over a
-decade. Vision-language models (VLMs) localise objects by emitting coordinate
-tokens~\citep{chen2022pix2seq}, but their causal nature means decoding is sequential and prompt-conditioned.
-For example, Moondream~2's \texttt{detect}~\citep{moondream} applies three decoder steps per box and one
-call per phrase, so latency grows with the number of objects in the images and the number of possible categories. This makes VLMs impractical for fast detection.
-
-Set prediction (DETR~\citep{carion2020detr}) follows a different approach: a fixed set of
-queries each returns a box or ``no object''. It underpins modern real-time
-detectors like RF-DETR~\citep{robinson2026rfdetr}. Inspired by masked-diffusion drafting
-in language models~\citep{sahoo2024mdlm,nie2025llada}, we ask whether a similar parallel
-approach lets a small VLM perform object detection fast.
-
-We append 48 slots to a frozen Moondream~2 and train 50--100M low-rank adapter parameters
-(Section~\ref{sec:method}) for object detection. We found a single pass is enough, as extra diffusion steps
-do not improve detection quality. The detection head matches Moondream~3.1 (9.3B)~\citep{moondream31} on COCO
-and VOC in $2.3\times$ and $1.5\times$ less time (Fig.~\ref{fig:speed},
-Table~\ref{tab:main}). Importantly, the runtime does not depend on the number of categories, which
-makes continuous detection on streamed video practical (Table~\ref{tab:video}). The main
-drawback is that it detects fewer very small objects unless we add tiles as an input, and it uses a fixed 80-class
-COCO vocabulary. Our goal with Crescent Moon (CM) is reliable rather than exhaustive detection.
-
 \begin{figure*}[t]
 \centering
 \definecolor{slotA}{HTML}{2A78D6}\definecolor{slotB}{HTML}{EB6834}
@@ -321,33 +299,52 @@ one forward pass.}
 \label{fig:architecture}
 \end{figure*}
 
+Object detection has been one of the core use cases of machine learning for over a
+decade. Vision-language models (VLMs) localise objects by emitting coordinate
+tokens~\citep{chen2022pix2seq}, but their causal nature means decoding is sequential and prompt-conditioned.
+For example, Moondream~2's \texttt{detect}~\citep{moondream} applies three decoder steps per box and one
+call per phrase, so latency grows with the number of objects in the images and the number of possible categories. This makes VLMs impractical for fast detection.
+
+Set prediction (DETR~\citep{carion2020detr}) follows a different approach: a fixed set of
+queries each returns a box or ``no object''. It underpins modern real-time
+detectors like RF-DETR~\citep{robinson2026rfdetr}. Inspired by masked-diffusion drafting
+in language models~\citep{sahoo2024mdlm,nie2025llada}, we ask whether a similar parallel
+approach lets a small VLM perform object detection fast.
+
+We append 48 slots to a frozen Moondream~2 and train 50--100M low-rank adapter parameters
+(Section~\ref{sec:method}) for object detection. We found a single pass is enough, as extra diffusion steps
+do not improve detection quality. On an 11k-image ablation, reading boxes through Moondream's pretrained coordinate bins rather than regressing four coordinates directly raises COCO F1 at IoU 0.5 from 0.429 to 0.563 (Table~\ref{tab:ablate}), showing why reusing the VLM's representations is worthwhile. The detection head matches Moondream~3.1 (9.3B)~\citep{moondream31} on COCO
+and VOC in $2.3\times$ and $1.9\times$ less time (Fig.~\ref{fig:speed},
+Table~\ref{tab:main}). Importantly, the runtime does not depend on the number of categories, which
+makes continuous detection on streamed video practical (Table~\ref{tab:video}). The main
+drawback is that it detects fewer very small objects unless we add tiles as an input, and it uses a fixed 80-class
+COCO vocabulary. Our goal with Crescent Moon (CM) is reliable rather than exhaustive detection.
+
 \section{Method}\label{sec:method}
-Moondream~2 turns each input image into 730 visual tokens. We append 48 learnable slots
-after the tokens, each six positions wide: centre $x$, centre $y$, size, and three label tokens
-(enough for every COCO class, Fig.~\ref{fig:architecture}). One forward pass
-fills all slots. Instead of implementing new box or class heads, we read the slots
-through Moondream~2's frozen coordinate, size, and vocabulary heads. A linear objectness layer is the only new output---it predicts whether a slot holds an object or
-is empty. We considered this the first step of masked-diffusion decoding~\citep{sahoo2024mdlm,nie2025llada}, where all
-blank positions are predicted together, but we found that one pass already saturates on quality.
+Moondream~2 turns an input image into 730 visual tokens to which we append 48 learnable slots. Each slot has six positions: centre $x$, centre $y$, size, and three label tokens
+(enough for every COCO class, Fig.~\ref{fig:architecture}). During a single forward pass, the slots are filled. We found that instead of implementing new box or class heads, it is better to use Moondream~2's frozen coordinate, size, and vocabulary heads.
+A linear objectness layer is the only new output of the model. It predicts whether a slot holds an object or
+is empty. Initially, we considered this the first step of masked-diffusion decoding~\citep{sahoo2024mdlm,nie2025llada}, where all
+blank positions are predicted together, but found that one pass already saturates on quality.
 
 Moondream is frozen during training and we train slot embeddings, an objectness layer,
 and rank-64 (or rank-128) LoRA adapters~\citep{hu2022lora} which are active at the slot positions
 (50M or 100M parameters). Inspired by DETR~\citep{carion2020detr}, Hungarian
-matching pairs each labelled box with the closest slot during training. Paired slots are supervised with coordinate and label cross-entropy plus L1 and
-GIoU box losses~\citep{rezatofighi2019giou}, while unmatched slots are trained as empty boxes (20k
-steps, batch size 16, 2--4 hours on one H100). We train on 46k COCO train2017
-images~\citep{lin2014coco} plus 17.7k Open Images~\citep{kuznetsova2020openimages} and
-Objects365~\citep{shao2019objects365} images labelled by
-Gemini~4 Carbon. We picked that teacher by comparing 12 VLMs through
+matching pairs each labelled box with the closest slot during training.
+The loss is calculated on paired slots as coordinate and label cross-entropy (plus L1 for regularisation) and
+GIoU box loss~\citep{rezatofighi2019giou}. Unmatched slots are trained as empty boxes (20k
+steps, batch size 16, 2--4 hours on one H100). In total, we train on 46k COCO train2017
+images~\citep{lin2014coco} plus 17.7k images labelled by Gemini~4 Carbon from Open Images~\citep{kuznetsova2020openimages} and
+Objects365~\citep{shao2019objects365}.\footnote{We picked that teacher by comparing 12 VLMs through
 OpenRouter on 200 COCO images (0.756 F1, \$120 for 21k labelled images
-before filtering).
+before filtering).}
 
-At inference, each slot is scored by objectness times label confidence times
-box confidence$^{1/4}$, and same-class boxes overlapping at $\text{IoU}\ge 0.5$ are
-merged with weighted boxes fusion~\citep{solovyev2021wbf}. Since the vision encoder
-shrinks the image to a $27\times27$ grid, an optional batched $2\times2$ overlapping tile
-pass~\citep{akyon2022sahi} recovers small objects at $2.5\times$ the latency. Thresholds
-are chosen on 500 held-out COCO val2017 images.
+At inference, each slot is scored as $s = p_{\text{obj}} \cdot p_{\text{label}} \cdot p_{\text{box}}^{1/4}$
+(objectness, label confidence, and box confidence), and same-class boxes overlapping at $\text{IoU}\ge 0.5$ are
+merged with weighted boxes fusion~\citep{solovyev2021wbf}. The vision encoder
+shrinks the image to a $27\times27$ grid, which we found to be problematic for small objects. Therefore, we added an optional $2\times2$ overlapping tile
+pass~\citep{akyon2022sahi}. It helps to detect small objects but at $2.5\times$ the latency. Thresholds
+were chosen on 500 held-out COCO val2017 images.
 
 \begin{table*}[t]
 \centering\small\setlength{\tabcolsep}{8pt}
@@ -370,55 +367,55 @@ unprompted. Table~\ref{tab:baselines} adds more baselines.}
 \end{table*}
 
 \section{Experiments}
+
 We compare our model against Moondream~2, Moondream~3.1, and the COCO-trained detector
 YOLO11x~\citep{yolo11} (57M) on four test sets (Table~\ref{tab:main}).
 Table~\ref{tab:baselines} in the appendix additionally shows YOLO11n, RF-DETR~\citep{robinson2026rfdetr},
-the open-vocabulary OWLv2~\citep{minderer2023owlv2}, and rank-64 CM. When we refer to Crescent Moon (CM), we mean our rank-128 variant, as we found it matches rank~64 in speed while adding 1.4 points on VOC (Table~\ref{tab:baselines}). The test sets are the 4{,}452 COCO
-val2017 images outside our tuning split, the full Pascal VOC 2007 test set (4{,}952
-images, zero tuning), COCO-O~\citep{mao2023cocoo} (6{,}782 OOD sketches, cartoons,
-paintings, tattoos, and bad-weather photos), and \emph{Generated} (3{,}950 unseen
+the open-vocabulary OWLv2~\citep{minderer2023owlv2}, and rank-64 CM. For the rest of this section, when we refer to Crescent Moon (CM),
+we refer to the rank-128 variant. It matches rank~64 in speed while adding 1.4 points on VOC (Table~\ref{tab:baselines}).
+The test sets are the 4{,}452 COCO val2017 images\footnote{Outside our 500-image tuning split.}, the full Pascal VOC 2007 test set (4{,}952
+images, zero tuning), COCO-O~\citep{mao2023cocoo}, and \emph{Generated} (3{,}950 unseen
 text-to-image samples across 88 styles labelled by Gemini~4 Carbon). All inference ran on one L40S GPU. All scores are F1 at
 IoU 0.5.
 
-Our rank-128 CM variant ties Moondream~3.1 on COCO and VOC: paired over the same images it
+On COCO and VOC, CM reaches 0.696 and 0.857 F1 compared to Moondream~3.1's 0.684 and 0.862: it
 is 1.2 points ahead on COCO (95\% interval 0.0 to 2.4) and 0.5 behind on VOC ($-1.0$ to
-0.0). It gains 10 points over base Moondream~2 (Table~\ref{tab:main}).
+0.0). Importantly, it gains 10 points over its base model, Moondream~2 (Table~\ref{tab:main}). We believe this is due to the teacher-labelled post-training.
 
-Because each slot outputs a confidence score, we can trade precision against recall via
-the score threshold (Fig.~\ref{fig:pr}). At the chosen threshold, CM has higher precision and lower recall
+We can trade precision against recall via the score threshold (Fig.~\ref{fig:pr}), since we also emit a confidence score. At the chosen threshold (0.31 without tiles, 0.33 with tiles), CM has higher precision and lower recall
 (Fig.~\ref{fig:speed}, Table~\ref{tab:coco}). We find that most misses are smaller than one feature-grid cell (sub-cell
 recall 0.19 vs.\ 0.32). Accordingly, adding $2\times2$ tiles closes that gap on
 COCO (0.32), though not on VOC where objects tend to be larger.
 
-Filling the slots themselves takes only 0.016\,s, with the frozen vision encoder accounting for the rest of the latency.
-Because one pass already covers every class, runtime does not increase with the number of categories and stays flat at 0.082\,s. In contrast, asking Moondream~2 for all categories scales to 1.52\,s and Moondream~3.1 to
-2.67\,s---and prompting for every class triggers false positives for 71\% of absent categories.
+Filling the slots accounts for only about 20\% of the forward pass (0.016\,s), whereas the frozen vision encoder takes roughly 60\% (0.046\,s, with the remaining 20\% spent on the image prefix).
+On a 100-image COCO val2017 subset, runtime does not increase with the number of categories and stays flat at 0.082\,s (compared to 0.090\,s across the full 4{,}452-image split).
+In contrast, Moondream~2 scales with all categories to 1.52\,s and Moondream~3.1 to
+2.67\,s, with a high false-positive rate for absent categories (71\% for Moondream~3.1).
 
-Dedicated detectors on COCO are superior to our model for this specific dataset: YOLO11x and RF-DETR score 2.5 and 3.5 points
-above CM in a fifth of the time. Under COCO's Average Precision (AP), which rewards a long
-ranked list, the gap is even wider (Table~\ref{tab:coco}). If an image looks like COCO and only
-COCO categories matter, a dedicated detector is the better approach. This changes when the distribution shifts. On COCO-O, YOLO11x and RF-DETR find roughly half as many objects (losing 25\% of their F1 score), while CM stays within a point of Moondream~3.1
-(Tables~\ref{tab:main} and~\ref{tab:baselines}). OWLv2 holds up better than the closed-set detectors but
-trails CM on every test set at five times the latency. On the \emph{Generated} dataset, whose labels come
-from our teacher, the ranking stays the same under two other labellers
-(Table~\ref{tab:labellers}). We reason the head keeps the visual understanding of the VLM it is
-based on, and adding further teacher-labelled data pushes its precision-recall curve closer to
+Dedicated detectors on COCO are superior to our model: YOLO11x and RF-DETR-M score 2.5 and 3.5 points
+above CM in a fifth of the time. The gap is even wider for COCO's Average Precision (AP), which rewards long
+ranked lists (Table~\ref{tab:coco}). Unsurprisingly, if an image is in-distribution for COCO and only
+COCO categories matter, a dedicated detector is a much better choice.
+Under distribution shift---on COCO-O---YOLO11x drops to 0.520 F1 and RF-DETR-M to 0.543, while CM holds at 0.772
+(Tables~\ref{tab:main} and~\ref{tab:baselines}). OWLv2 does not exhibit as much degradation, but
+trails CM on every test set at five times the latency. One hypothesis is that CM retains the core visual understanding of its base VLM, though the additional teacher-labelled training data may also contribute.
+Adding further teacher-labelled data pushes its precision-recall curve closer to
 Moondream~3.1 (Fig.~\ref{fig:pr}).
 
-With sub-100\,ms latency on unprompted inference, detection in live video becomes practical at 10\,Hz (every third frame
-of 30\,fps). On two MOT17~\citep{milan2016mot16} street scenes (people only), CM beats
-Moondream~3.1 in half the time (Table~\ref{tab:video}). Frame-by-frame inference flickers on 10--18\% of detected people, which we found can be cut with a simple 1-frame
-persistence tracker to 9--12\% with no cost to F1 or latency.
+At 104\,ms/frame on unprompted inference, object detection in live video with CM becomes practical at $\sim$10\,Hz. We only do basic exploration of this here. On two MOT17~\citep{milan2016mot16} street scenes (people only), CM beats
+Moondream~3.1 in half the time (Table~\ref{tab:video}). Frame-by-frame inference flickers on 10--18\% of detected people. A simple 1-frame
+persistence tracker reduces this flickering to 9--12\% at no cost to F1 or latency.
+To test OOD video qualitatively, we also ran unprompted inference on 100 frames sampled every 5\,s from the 1941 animated short \emph{Superman: The Mad Scientist} (Table~\ref{tab:superman}, Fig.~\ref{fig:superman}): at its COCO-tuned threshold, fast CM detects objects in 82\% of frames (1.54 boxes/frame in 0.095\,s/frame, including 16 \texttt{bird} and 6 \texttt{airplane} detections), compared to 67\% (1.17 boxes/frame in 0.020\,s/frame, 5 \texttt{bird} and 0 \texttt{airplane}) for YOLO11x.
 
-Our ablations (Table~\ref{tab:ablate}) show three core things that actually helped make detection better: (1) reading boxes through Moondream's coordinate head instead of regressing four
+We give our ablations (Table~\ref{tab:ablate}) and present three ideas that made object detection better: (1) reading boxes through Moondream's coordinate head instead of regressing four
 numbers directly, (2) scaling data with teacher distillation, and (3) confidence-weighted fusion.
-We found that decoding in 2--3 diffusion passes yielded no gain over one, likely because each six-token
-slot is already read by pretrained heads. This means our initial idea of applying iterative diffusion did not matter. To explore mobile and browser usage, we quantize Moondream~2 to 4 bits (3.9\,GB $\rightarrow$ 1.1\,GB). Training the slot head directly on the 4-bit backbone recovers 1.5 of the 4.5 COCO F1 points lost to quantization with full crops, but loses 2 points on VOC and matches the BF16-trained head in the single-crop mobile configuration (0.654 vs.\ 0.655).
+We found that running additional diffusion passes yields no gain over a single one. Our initial idea of applying iterative diffusion did not matter for the task.
+
+We explored mobile and browser usage, and quantized Moondream~2 to 4 bits (3.9\,GB $\rightarrow$ 1.1\,GB). Training the slot head directly on the 4-bit backbone recovers 1.5 of the 4.5 COCO F1 points lost to quantization, but loses 2 points on VOC. It matches the BF16-trained head in the single-crop mobile configuration (0.654 vs.\ 0.655).
 On our quantized version, single-crop rank-64 COCO F1 drops to 0.654, while COCO-O holds at 0.721 (20 points above YOLO11x).
 
 \section{Limitations}
-The biggest constraint of Crescent Moon is its vocabulary: the slot head is fixed to COCO's 80 categories,
-whereas Moondream can be prompted with arbitrary free text. Extending the approach to larger vocabularies like LVIS or to free-form referring expressions was not covered.
+The biggest limitation is the vocabulary: the slot head is fixed to COCO's 80 categories. Supporting larger vocabularies like LVIS or free-form expressions (which could refer back to the prompt) was not covered in this work.
 We also find that the vision encoder's $27\times27$ grid
 limits spatial resolution, leading to the head missing more small objects than Moondream~3.1 without tiling. There are also two evaluation limitations: both Moondream~2 and
 Moondream~3.1 have likely seen COCO during pretraining (making Pascal VOC and COCO-O the
@@ -428,9 +425,7 @@ more reliable comparisons), and all latency numbers were measured on a single GP
 We have demonstrated that a small VLM can perform object detection in a single forward
 pass, without iterative diffusion steps or per-category prompting. Extending a frozen
 Moondream~2 (1.9B) with 48 slots and 50--100M adapter parameters returns every object of
-every category at once, matching Moondream~3.1 (9.3B) on COCO and VOC in less than half
-the time while keeping OOD robustness on COCO-O and static sub-100\,ms latency for
-streamed video.
+every category at once, matching Moondream~3.1 (9.3B) on COCO and VOC in $2.3\times$ and $1.9\times$ less time (90\,ms vs.\ 204\,ms on COCO; 50\,ms vs.\ 96\,ms on VOC) while keeping OOD robustness on COCO-O and $\sim$100\,ms unprompted latency (104\,ms/frame on MOT17) for streamed video.
 
 We believe a natural extension of this work is to apply slots across video frames so the
 model tracks as it detects. We would expect this to reduce the vision-encoder drawback on static regions or small-object
@@ -444,12 +439,15 @@ Additionally, moving beyond COCO's 80 classes to larger or open-vocabulary label
 \clearpage
 \onecolumn
 \appendix
+\raggedbottom
+\AtBeginEnvironment{tabular}{\sffamily\renewcommand{\arraystretch}{1.1}}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
 {\raggedright
 {\Large\sffamily\bfseries Appendix\par}
 \vspace{0.4em}
 {\color{cardborder}\hrule height 0.8pt}
 }
-\vspace{0.8em}
+\vspace{0.6em}
 
 \section{Ablations}
 Table~\ref{tab:ablate} shows each change by itself (\ok{} helped, \eq{} within the
@@ -457,7 +455,7 @@ $\sim$1.5-point paired-bootstrap noise, \no{} hurt). Mean-teacher self-training 
 sequential decoder cut its per-box cost by $1.85\times$ (close to, though not
 bit-identical with, eager PyTorch).
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small\setlength{\tabcolsep}{6pt}
 \caption{COCO F1$_{.5}$ before and after each change (secondary effects in parentheses).}
 \label{tab:ablate}
@@ -491,9 +489,10 @@ bit-identical with, eager PyTorch).
 \end{tabular}
 \end{table}
 
+\clearpage
 \section{Detailed Metrics: COCO and Video}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small\setlength{\tabcolsep}{8pt}
 \caption{All models: F1$_{.5}$ across four test sets and COCO latency (one L40S).
 Moondream and OWLv2 are prompted with present ground-truth classes; YOLO, RF-DETR, and
@@ -518,7 +517,7 @@ RF-DETR-M & \textbf{.731} & .855 & .543 & .766 & .013 \\
 \end{tabular}
 \end{table}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small\setlength{\tabcolsep}{6pt}
 \caption{COCO val2017 (4{,}452 images): precision, recall, F1$_{.5}$ with a 95\%
 bootstrap interval over images, F1$_{.75}$, recall of objects under one feature-grid
@@ -541,7 +540,7 @@ RF-DETR-M & .792 & .679 & \textbf{.731} & .724--.738 & .617 & \textbf{.33} & \te
 \end{tabular}
 \end{table}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small\setlength{\tabcolsep}{7pt}
 \caption{F1$_{.5}$ on the 1{,}725 Generated images that three models labelled, scored
 against each labeller and against the boxes at least two of them agree on.}
@@ -564,7 +563,7 @@ RF-DETR-M & .774 & \textbf{.678} & .624 & .779 \\
 \end{tabular}
 \end{table}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small\setlength{\tabcolsep}{7pt}
 \caption{Person detection on two MOT17 street scenes, every third frame.}
 \label{tab:video}
@@ -581,41 +580,68 @@ Moondream 3.1 & .816 & .291 & .429 & .206 \\
 \end{tabular}
 \end{table}
 
+\begin{table}[H]
+\centering\small\setlength{\tabcolsep}{7pt}
+\caption{Unlabelled OOD animated video: 100 frames sampled every 5\,s from \emph{Superman: The Mad Scientist} (1941, public domain, 640$\times$480), run unprompted at each model's COCO-tuned threshold on one L40S. Because the clip has no ground-truth boxes, we report detection volume, frame coverage, and selected category counts.}
+\label{tab:superman}
+\begin{tabular}{@{}lccccccr@{}}
+\toprule
+Model & Boxes & Boxes/frame & Frames $\ge$1 box & \texttt{person} & \texttt{bird} & \texttt{airplane} & s/frame \\
+\midrule
+YOLO11x & 117 & 1.17 & 67\% & 68 & 5 & 0 & \textbf{.020} \\
+\rowcolor{rowtint} CM r128, fast & 154 & 1.54 & 82\% & 84 & 16 & 6 & .095 \\
+\rowcolor{rowtint} CM r128, tiled & 157 & 1.57 & 82\% & 87 & 17 & 6 & .229 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{PR Curves, Areas, and Qualitative Examples}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.92\textwidth]{selection-precision-recall.jpg}
 \caption{Precision--recall curves on COCO and Pascal VOC, on the 500- and 1{,}000-image
-samples that the teacher also labelled. Solid: slot heads; dashed: reference detectors.
-Dots mark the chosen threshold and single points show models without confidences.}
+samples that the teacher also labelled (solid: slot heads; dots: chosen threshold; markers: single-point models without confidences).
+Adding Gemini~4 Carbon labels shifts the COCO curve outward toward Moondream~3.1 (raising F1 from 0.694 to 0.705/0.707), while the 4-bit head trails mainly at higher recall. On VOC, all BF16 heads track closely with Moondream~3.1 (0.840--0.862 vs.\ 0.857).}
 \label{fig:pr}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.94\textwidth]{selection-areas.jpg}
-\caption{Area under the precision-recall curve across all trained slot models, without
-tiles (solid) and with tiles (hatched).}
+\includegraphics[width=0.88\textwidth]{selection-areas.jpg}
+\caption{Pooled area under the precision--recall curve (IoU 0.5) and per-category AP (IoU 0.5:0.95) across all 16 trained slot-head variants, without
+tiles (solid) and with $2\times2$ tiles (hatched).
+Tiling consistently improves COCO PR area (+0.04 to +0.06, e.g.\ 0.652$\rightarrow$0.708 for COCO + Carbon r128) and AP (+0.04) by recovering small objects, whereas on VOC---where objects are larger---fast and tiled scores stay nearly identical.}
 \label{fig:areas}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{examples.jpg}
-\caption{Qualitative examples on COCO val2017 (boxes and s/img per model).}
+\includegraphics[width=0.95\textwidth]{examples.jpg}
+\caption{Qualitative examples on four COCO val2017 images (annotated ground truth, Moondream~2, Moondream~3.1, and tiled slot head, with box counts and s/img).
+The tiled slot head matches Moondream~3.1 on crowded scenes and small objects (such as the fork on the pizza collage and the studio monitors) at steady latency (0.20--0.24\,s), while Moondream~2 takes 0.77--0.85\,s when prompted across multiple categories.}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{examples-voc.jpg}
-\caption{Qualitative examples on Pascal VOC 2007 test.}
+\includegraphics[width=0.95\textwidth]{examples-voc.jpg}
+\caption{Qualitative examples on four unseen Pascal VOC 2007 test images.
+On larger, prominent objects, the slot head localises each object cleanly and avoids the duplicate boxes that Moondream~2 and Moondream~3.1 occasionally emit on overlapping furniture and people (e.g.\ matching the exact 3- and 4-box annotations in rows 2 and 3).}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{examples-mot.jpg}
-\caption{MOT17-09, frames 1, 4, and 7 (every third frame), people only.}
+\includegraphics[width=0.95\textwidth]{examples-mot.jpg}
+\caption{MOT17-09, frames 1, 4, and 7 (every third frame), people only (32 annotated boxes per frame).
+In dense crowds, Moondream~3.1 stops early and returns only 4--11 boxes per frame (0.08--0.22\,s), whereas the fast slot head detects 18 people consistently in 0.10\,s/frame and tiling recovers 28--36 people across the distant crowd at 0.41\,s/frame.}
 \label{fig:mot}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\textwidth]{examples-superman.jpg}
+\caption{Unprompted detections on four frames from \emph{Superman: The Mad Scientist} (1941): YOLO11x (top, 0.020\,s/frame) vs.\ fast rank-128 CM (bottom, 0.095\,s/frame), each at its COCO-tuned threshold.
+On hand-drawn animation, CM cleanly localises the vulture (\texttt{bird}), \texttt{chair}, \texttt{airplane}, newsroom characters, and fleeing figures, whereas YOLO11x mislabels the plane as \texttt{skateboard} and shadow as \texttt{bear} (frame 0037) and misses all three characters in the final action frame (frame 0095).}
+\label{fig:superman}
 \end{figure}
 \end{document}

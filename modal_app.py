@@ -88,9 +88,8 @@ baseline_image = (
     .apt_install("libgl1", "libglib2.0-0")
     .pip_install(
         "rfdetr==1.12.1",
-        "transformers==4.53.3",
         "torchvision",
-        *[p for p in PACKAGES if p.startswith(("scipy", "pillow", "pyarrow", "huggingface"))],
+        *[p for p in PACKAGES if p.startswith(("scipy", "pillow", "pyarrow"))],
     )
     .env({"HF_HOME": "/runs/hf-cache"})
     .add_local_dir(PACKAGE, "/root/crescent_moon")
