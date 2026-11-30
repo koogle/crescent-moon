@@ -311,14 +311,13 @@ detectors like RF-DETR~\citep{robinson2026rfdetr}. Inspired by masked-diffusion 
 in language models~\citep{sahoo2024mdlm,nie2025llada}, we ask whether a similar parallel
 approach lets a small VLM perform object detection fast.
 
-We append 48 slots to a frozen Moondream~2 and train 50--100M low-rank adapter parameters
+We append 48 slots to a frozen Moondream~2 model and train 50--100M low-rank adapter parameters
 (Section~\ref{sec:method}) for object detection. We found a single pass is enough, as extra diffusion steps
 do not improve detection quality. On an 11k-image ablation, reading boxes through Moondream's pretrained coordinate bins rather than regressing four coordinates directly raises COCO F1 at IoU 0.5 from 0.429 to 0.563 (Table~\ref{tab:ablate}), showing why reusing the VLM's representations is worthwhile. The detection head matches Moondream~3.1 (9.3B)~\citep{moondream31} on COCO
 and VOC in $2.3\times$ and $1.9\times$ less time (Fig.~\ref{fig:speed},
 Table~\ref{tab:main}). Importantly, the runtime does not depend on the number of categories, which
-makes continuous detection on streamed video practical (Table~\ref{tab:video}). The main
-drawback is that it detects fewer very small objects unless we add tiles as an input, and it uses a fixed 80-class
-COCO vocabulary. Our goal with Crescent Moon (CM) is reliable rather than exhaustive detection.
+makes continuous detection on streamed video practical (Table~\ref{tab:video}). It detects fewer very small objects. We improve this by adding additional tiles as an input.
+Our goal with Crescent Moon (CM) is reliable rather than exhaustive detection.
 
 \section{Method}\label{sec:method}
 Moondream~2 turns an input image into 730 visual tokens to which we append 48 learnable slots. Each slot has six positions: centre $x$, centre $y$, size, and three label tokens
