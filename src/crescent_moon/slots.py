@@ -465,15 +465,18 @@ def diffusion_loss(head, text, region, cache, rotate, matching, generator):
 
 
 @torch.no_grad()
-def sample(head, text, region, cache, rotate, steps):
+def sample(head, text, region, cache, rotate, steps, known=None, return_logits=False):
     """Sample every slot in `steps` passes; returns objectness, boxes, label tokens and the
     confidence of each position (x, y, size, then label tokens; 1 where revealed).
 
     Each pass after the first reveals the most confident positions so far (an equal
     share of a slot's positions per pass) and predicts the remaining positions again.
-    Objectness comes from the last pass.
+    `known` optionally seeds the first pass with already-revealed positions (for example
+    fixed label tokens in masked-diffusion conditioning); those positions stay revealed
+    across every pass. When `return_logits` is True, also returns the final pass's label
+    logits [B, K, T, vocabulary]. Objectness comes from the last pass.
     """
-    known = None
+    initial = known
     for step in range(steps):
         objectness, box_logits, logits = head(text, region, cache, rotate, known)
         box_confidence, bins = box_logits.softmax(-1).max(-1)
@@ -489,5 +492,10 @@ def sample(head, text, region, cache, rotate, steps):
             keep = math.ceil(head.width * (step + 1) / steps)
             order = confidence.argsort(-1, descending=True)
             reveal = torch.zeros_like(confidence, dtype=torch.bool)
-            known = (reveal.scatter(-1, order[..., :keep], True), bins, tokens)
+            reveal = reveal.scatter(-1, order[..., :keep], True)
+            if initial is not None:
+                reveal = reveal | initial[0]
+            known = (reveal, bins, tokens)
+    if return_logits:
+        return objectness, boxes_of(bins), tokens, confidence, logits
     return objectness, boxes_of(bins), tokens, confidence

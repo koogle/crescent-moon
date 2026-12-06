@@ -467,11 +467,16 @@ def main(
     gpu: str = "L4",
     tiles: int = 0,
     weight_bits: int = 0,
+    prompt_mode: str = "",
+    label_mode: str = "",
+    prompt_group_size: int = 0,
 ):
     """`--slots-run` evaluates that training run's head with a slots config; `--max-crops`
     limits its vision encoder's crops, `--threshold` sets its score threshold and `--tiles`
     sets its grid of image tiles (1 for the full image only; default the detector's) and
-    `--weight-bits` rounds its backbone's weights to that many bits per group of 32."""
+    `--weight-bits` rounds its backbone's weights to that many bits per group of 32.
+    `--prompt-mode`, `--label-mode` and `--prompt-group-size` override open-vocabulary
+    prompting and label matching."""
     settings = json.loads(Path(config).read_text())
     if slots_run:
         settings["model"]["checkpoint"] = f"/runs/slots/{slots_run}/head.pt"
@@ -485,6 +490,12 @@ def main(
         settings["model"]["tiles"] = tiles
     if weight_bits:
         settings["model"]["weight_bits"] = weight_bits
+    if prompt_mode:
+        settings["model"]["prompt_mode"] = prompt_mode
+    if label_mode:
+        settings["model"]["label_mode"] = label_mode
+    if prompt_group_size:
+        settings["model"]["prompt_group_size"] = prompt_group_size
     launch(evaluate, run_id, settings, "summary.json", gpu=gpu)
 
 

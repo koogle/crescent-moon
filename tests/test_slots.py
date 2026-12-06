@@ -367,3 +367,155 @@ def test_prefix_adapters_receive_gradients_and_start_as_the_frozen_prefix():
         p.grad is not None and p.grad.abs().sum() > 0 for p in head.prefix_adapters.parameters()
     )
     assert all(p.grad is None for p in text.parameters())
+
+
+def test_sample_with_known_labels_keeps_revealed_tokens_and_returns_logits():
+    torch.manual_seed(0)
+    text, region = tiny_text(), tiny_region()
+    head = SlotHead(text, slots=4, label_tokens=3, rank=2)
+    cache = prefix_cache(text, torch.randn(1, 7, DIM), no_rotation)
+    reveal = torch.zeros(1, 4, head.width, dtype=torch.bool)
+    reveal[:, :, 3:] = True
+    bins = torch.zeros(1, 4, 4, dtype=torch.long)
+    tokens_in = torch.tensor([[[11, 12, 0]] * 4], dtype=torch.long)
+    _, boxes, tokens, confidence, logits = sample(
+        head,
+        text,
+        region,
+        cache,
+        no_rotation,
+        steps=3,
+        known=(reveal, bins, tokens_in),
+        return_logits=True,
+    )
+    assert boxes.shape == (1, 4, 4) and logits.shape == (1, 4, 3, VOCABULARY)
+    assert torch.equal(tokens, tokens_in)
+    assert torch.all(confidence[:, :, 3:] == 1.0)
+
+
+def test_encode_phrase_decode_text_and_score_phrases():
+    from types import SimpleNamespace
+
+    from crescent_moon.train_slots import decode_text, encode_phrase, score_phrases
+
+    vocab = {"sofa": [11], "red guitar": [12, 13], "very long phrase here": [14, 15, 16, 17]}
+    reverse = {11: "sofa", 12: "red", 13: " guitar", 14: "very", 15: " long", 16: " phrase"}
+    tokenizer = SimpleNamespace(
+        encode=lambda text: SimpleNamespace(ids=vocab[text.strip()]),
+        decode=lambda ids: "".join(reverse[i] for i in ids),
+    )
+    assert encode_phrase(tokenizer, "sofa", 3, pad=0) == [11, 0, 0]
+    assert encode_phrase(tokenizer, "red guitar", 3, pad=0) == [12, 13, 0]
+    assert encode_phrase(tokenizer, "very long phrase here", 3, pad=0) == [14, 15, 16]
+    assert decode_text(torch.tensor([[[11, 0, 0], [12, 13, 0], [0, 0, 0]]]), tokenizer, pad=0) == [
+        "sofa",
+        "red guitar",
+        "",
+    ]
+
+    logits = torch.full((1, 2, 3, 20), -10.0)
+    logits[0, 0, 0, 11] = 10.0
+    logits[0, 0, 1, 0] = 10.0
+    logits[0, 0, 2, 0] = 10.0
+    logits[0, 1, 0, 12] = 10.0
+    logits[0, 1, 1, 13] = 10.0
+    logits[0, 1, 2, 0] = 10.0
+    phrase_tokens = torch.tensor([[11, 0, 0], [12, 13, 0]])
+    probs = score_phrases(logits, phrase_tokens)
+    assert probs.shape == (1, 2, 2)
+    assert probs[0, 0, 0] > 0.99 and probs[0, 0, 1] < 1e-4
+    assert probs[0, 1, 1] > 0.99 and probs[0, 1, 0] < 1e-4
+
+
+def test_slot_detector_open_vocab_modes(tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+    from PIL import Image
+
+    from crescent_moon.train_slots import SlotDetector
+
+    torch.manual_seed(0)
+    text, region = tiny_text(), tiny_region()
+    head = SlotHead(text, slots=4, label_tokens=3, rank=2)
+    checkpoint = tmp_path / "head.pt"
+    torch.save(
+        {
+            "head": head.state_dict(),
+            "config": {
+                "model": {"repo": "unused", "revision": "unused"},
+                "slots": 4,
+                "label_tokens": 3,
+                "rank": 2,
+            },
+            "vocabulary": {"couch": [5, 0, 0]},
+            "threshold": 0.0,
+        },
+        checkpoint,
+    )
+    word_ids = {"couch": [5], "sofa": [6], "red guitar": [7, 8]}
+    id_words = {5: "couch", 6: "sofa", 7: "red", 8: " guitar"}
+    tokenizer = SimpleNamespace(
+        encode=lambda s: SimpleNamespace(ids=word_ids[s.strip()]),
+        decode=lambda ids: "".join(id_words.get(i, "?") for i in ids),
+    )
+    inner = SimpleNamespace(
+        text=text,
+        region=region,
+        tokenizer=tokenizer,
+        config=SimpleNamespace(
+            tokenizer=SimpleNamespace(
+                bos_id=0,
+                eos_id=0,
+                templates={"detect": {"prefix": [1, 2], "suffix": [3]}},
+            )
+        ),
+    )
+    functions = SimpleNamespace(
+        text_encoder=lambda ids, text: text.wte[ids],
+        apply_rotary_emb=no_rotation,
+    )
+    backbone = (SimpleNamespace(), inner, functions)
+    image = Image.new("RGB", (64, 48))
+
+    def make(prompt_mode, label_mode, **extra):
+        detector = SlotDetector(
+            checkpoint,
+            "cpu",
+            threshold=0.0,
+            tiles=1,
+            all_slots=True,
+            backbone=backbone,
+            prompt_mode=prompt_mode,
+            label_mode=label_mode,
+            **extra,
+        )
+        detector._encode = lambda crops: torch.randn(len(crops), 7, DIM)
+        return detector
+
+    # Vocabulary mode drops non-COCO phrases; open/score/prompt modes accept arbitrary phrases.
+    phrases = ["sofa", "red guitar"]
+    for prompt_mode, label_mode in [
+        ("none", "score"),
+        ("blocks", "open"),
+        ("blocks", "score"),
+        ("detect", "score"),
+        ("detect", "prompt"),
+        ("reveal", "open"),
+        ("reveal", "prompt"),
+        ("reveal", "score"),
+    ]:
+        result = make(prompt_mode, label_mode).detect(image, phrases)
+        assert len(result["boxes"]) == len(phrases)
+        assert all("raw_label" in slot for slot in result["slots"])
+        if label_mode == "prompt":
+            assert all(len(boxes) > 0 for boxes in result["boxes"])
+
+    # Invalid prompt/label combinations fail loudly.
+    with pytest.raises(ValueError, match="single-phrase"):
+        make("none", "prompt").detect(image, phrases)
+    with pytest.raises(ValueError, match="prompt_group_size=1"):
+        make("blocks", "prompt", prompt_group_size=2).detect(image, phrases)
+    # Single-phrase blocks allows label_mode="prompt".
+    single = make("blocks", "prompt", prompt_group_size=1).detect(image, phrases)
+    assert all(len(boxes) > 0 for boxes in single["boxes"])
