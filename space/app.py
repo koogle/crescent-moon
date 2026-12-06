@@ -61,6 +61,7 @@ for _name, _head in CONFIG["slot_heads"].items():
         **_head.get("options", {}),
     )
 NAMES = list(MODELS)
+CATEGORIES = sorted(COCO_NAMES)
 
 
 def detect(name, image, phrases):
@@ -90,11 +91,11 @@ def video_chunks(data, name, phrases, every, max_frames, track):
     )
 
 
-def compare(image, text, chosen):
+def compare(image, categories, chosen):
     if image is None or not chosen:
         return [], "Choose an image and at least one model."
     image = image.convert("RGB")
-    results = detect_all(image, phrases_of(text), chosen)
+    results = detect_all(image, phrases_of(categories), chosen)
     gallery, rows = [], []
     for name in chosen:
         found, seconds = results[name]
@@ -104,13 +105,13 @@ def compare(image, text, chosen):
     return gallery, rows
 
 
-def video(path, text, name, every, max_frames, track):
+def video(path, categories, name, every, max_frames, track):
     """Stream the annotated video chunk by chunk while the GPU works through it."""
     if not path:
         yield None, None
         return
     chunks = video_chunks(
-        Path(path).read_bytes(), name, phrases_of(text), int(every), int(max_frames), track
+        Path(path).read_bytes(), name, phrases_of(categories), int(every), int(max_frames), track
     )
     folder = Path(tempfile.mkdtemp(prefix="stream-"))
     for index, (chunk, stats) in enumerate(chunks):
@@ -204,18 +205,30 @@ with gr.Blocks(title="Crescent Moon") as page:
         with gr.Row():
             picture = gr.Image(type="pil", label="Image")
             with gr.Column():
-                text = gr.Textbox(label="Categories", value="person, car, dog, cup, chair")
+                categories = gr.Dropdown(
+                    CATEGORIES,
+                    value=["person", "car", "dog", "cup", "chair"],
+                    multiselect=True,
+                    label="Categories",
+                    info="Leave empty for all 80 COCO categories.",
+                )
                 chosen = gr.CheckboxGroup(NAMES, value=NAMES[:2], label="Models")
                 run = gr.Button("Detect", variant="primary")
         gallery = gr.Gallery(label="Results", columns=2, height="auto")
         summary = gr.Dataframe(headers=["Model", "Boxes", "Seconds"], label="Per model")
-        run.click(compare, [picture, text, chosen], [gallery, summary])
+        run.click(compare, [picture, categories, chosen], [gallery, summary])
         gr.Examples([[str(e)] for e in sorted((HERE / "examples").glob("*.jpg"))], [picture])
     with gr.Tab("Video"):
         with gr.Row():
             clip = gr.Video(label="Video")
             with gr.Column():
-                vtext = gr.Textbox(label="Categories", value="")
+                vcategories = gr.Dropdown(
+                    CATEGORIES,
+                    value=[],
+                    multiselect=True,
+                    label="Categories",
+                    info="Leave empty for all 80 COCO categories.",
+                )
                 model = gr.Dropdown(NAMES, value=CONFIG["camera_default"], label="Model")
                 every = gr.Slider(1, 30, value=3, step=1, label="Detect every n-th frame")
                 limit = gr.Slider(30, 900, value=300, step=30, label="Frames to process")
@@ -223,7 +236,7 @@ with gr.Blocks(title="Crescent Moon") as page:
                 vrun = gr.Button("Run", variant="primary")
         annotated = gr.Video(label="Annotated", streaming=True, autoplay=True)
         stats = gr.JSON(label="Statistics")
-        vrun.click(video, [clip, vtext, model, every, limit, track], [annotated, stats])
+        vrun.click(video, [clip, vcategories, model, every, limit, track], [annotated, stats])
     gr.api(frame, api_name="frame")
 
 if __name__ == "__main__":

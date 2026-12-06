@@ -7,6 +7,9 @@ from crescent_moon.tasks import COCO_NAMES
 def test_phrases_and_detections():
     assert phrases_of(" Person , cup,") == ["person", "cup"]
     assert phrases_of("") == list(COCO_NAMES)
+    assert phrases_of(["Person", "cup"]) == ["person", "cup"]
+    assert phrases_of([]) == list(COCO_NAMES)
+    assert phrases_of(None) == list(COCO_NAMES)
     result = {"boxes": [[[0, 0, 5, 5]], [], [[1, 1, 2, 2], [3, 3, 4, 4]]]}
     assert detections(result, ["a", "b", "c"]) == [
         ("a", [0, 0, 5, 5], None),

@@ -18,9 +18,12 @@ def colour(label):
     return PALETTE[int(hashlib.md5(label.encode()).hexdigest(), 16) % len(PALETTE)]
 
 
-def phrases_of(text):
-    """Categories asked for in a comma-separated text; empty means all 80 COCO ones."""
-    asked = [p.strip().lower() for p in text.split(",") if p.strip()]
+def phrases_of(categories):
+    """Categories asked for (comma-separated text or a list of names); empty means all 80 COCO ones."""
+    if not categories:
+        return list(COCO_NAMES)
+    raw = categories.split(",") if isinstance(categories, str) else categories
+    asked = [p.strip().lower() for p in raw if p and p.strip()]
     return asked or list(COCO_NAMES)
 
 
