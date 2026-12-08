@@ -24,6 +24,7 @@ from crescent_moon.tasks import (
     lvis_samples,
     mot_samples,
     refcoco_m_samples,
+    rename_queries,
     voc_annotation,
     voc_samples,
 )
@@ -108,6 +109,10 @@ def build_samples(config, image_folder, files=hub_files):
             built = coco_zip_samples(paths[0], dataset, config["seed"], image_folder)
         else:
             raise ValueError(f"Unknown dataset kind {dataset['kind']!r}")
+        if dataset.get("rename"):
+            built = rename_queries(
+                built, dataset["rename"], keep_unrenamed=dataset.get("keep_unrenamed", True)
+            )
         samples += [sample | {"dataset": dataset["name"]} for sample in built]
     return samples
 

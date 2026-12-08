@@ -348,11 +348,40 @@ def batch_prompts(data, indices, settings, rng, heldout=False):
     return [prompt_categories(p, count, settings["keep_present"], rng) for p in presents]
 
 
+def encode_phrase(tokenizer, phrase, label_tokens, pad):
+    """Tokenize `phrase` into a fixed-length `label_tokens` block (leading space, padded
+    with `pad`, truncated if longer than `label_tokens`)."""
+    ids = tokenizer.encode(" " + phrase).ids[:label_tokens]
+    return ids + [pad] * (label_tokens - len(ids))
+
+
 def decode_names(tokens, vocabulary):
     """Map label token blocks [.., T] to category names; None where no category matches."""
     names = {tuple(ids): name for name, ids in vocabulary.items()}
     flat = tokens.reshape(-1, tokens.size(-1)).tolist()
     return [names.get(tuple(ids)) for ids in flat]
+
+
+def decode_text(tokens, tokenizer, pad):
+    """Decode label token blocks [.., T] to stripped text, stopping at `pad`."""
+    flat = tokens.reshape(-1, tokens.size(-1)).tolist()
+    out = []
+    for ids in flat:
+        kept = []
+        for token_id in ids:
+            if token_id == pad:
+                break
+            kept.append(token_id)
+        out.append(tokenizer.decode(kept).strip() if kept else "")
+    return out
+
+
+def score_phrases(logits, phrase_tokens):
+    """Joint probability [B, K, P] of each candidate phrase's token block [P, T] under
+    the slots' label logits [B, K, T, V]."""
+    log_probs = logits.log_softmax(-1)
+    positions = torch.arange(phrase_tokens.size(1), device=logits.device)
+    return log_probs[:, :, positions[None, :], phrase_tokens].sum(-1).exp()
 
 
 @torch.no_grad()
@@ -652,6 +681,9 @@ SLOT_SCORES = {
     "objectness": lambda objectness, label, box, power: objectness,
     "objectness_label_box": lambda objectness, label, box, power: objectness * label * box**power,
 }
+# How requested phrases enter the slot head, and how slots are matched back to phrases.
+PROMPT_MODES = ("auto", "none", "blocks", "detect", "reveal")
+LABEL_MODES = ("vocabulary", "open", "score", "prompt")
 
 
 class SlotDetector:
@@ -680,6 +712,9 @@ class SlotDetector:
         tile_max_cells=4,
         weight_bits=None,
         weight_group=32,
+        prompt_mode="auto",
+        label_mode="vocabulary",
+        prompt_group_size=None,
     ):
         """`score` ranks a slot by "objectness" alone or by "objectness_label_box", the
         product of objectness and the sampler's confidence in its label and box; a slot is
@@ -697,9 +732,26 @@ class SlotDetector:
         a `tiles` x `tiles` grid of crops overlapping by `tile_overlap` of a tile, for
         objects too small for the full image's grid. `weight_bits` rounds the backbone's
         Linear weights to that many bits per group of `weight_group`
-        (`quantize.round_weights_`), to measure low-bit weights; it needs its own backbone."""
+        (`quantize.round_weights_`), to measure low-bit weights; it needs its own backbone.
+
+        Open-vocabulary prompt and label modes (zero-training checks):
+        - `prompt_mode`: "auto" (checkpoint default: "none" if unprompted else "blocks"),
+          "none" (no prompt prefix), "blocks" (requested phrases as fixed-width token blocks
+          after the image prefix, chunked by `prompt_group_size`), "detect" (Moondream 2's
+          native detect prompt template, one phrase per pass), or "reveal" (condition every
+          slot's label positions on the phrase's `text.wte` tokens via masked diffusion,
+          reusing the unprompted image cache).
+        - `label_mode`: "vocabulary" (exact argmax match against the checkpoint's training
+          vocabulary), "open" (exact argmax match against the requested phrases' token blocks),
+          "score" (score each slot against requested phrases via full `lm_head` joint token
+          probabilities), or "prompt" (assign every slot directly to the single prompted
+          phrase with label confidence 1.0)."""
         if score not in SLOT_SCORES:
             raise ValueError(f"Unknown slot score {score!r}")
+        if prompt_mode not in PROMPT_MODES:
+            raise ValueError(f"Unknown prompt mode {prompt_mode!r}")
+        if label_mode not in LABEL_MODES:
+            raise ValueError(f"Unknown label mode {label_mode!r}")
         if threshold is None and score != "objectness":
             raise ValueError("A score other than objectness needs an explicit threshold")
         state = torch.load(checkpoint, map_location=device)
@@ -727,11 +779,14 @@ class SlotDetector:
         self.head.to(device).eval()
         self.vocabulary = state["vocabulary"]
         self.prompting = config.get("prompts")
+        self.eos_id = self.inner.config.tokenizer.eos_id
         self.threshold = state["threshold"] if threshold is None else threshold
         self.device, self.steps = torch.device(device), steps
         self.all_slots, self.score, self.duplicate_iou = all_slots, score, duplicate_iou
         self.box_power, self.merge, self.aliases = box_power, merge, aliases
         self.tiles, self.tile_overlap, self.tile_max_cells = tiles, tile_overlap, tile_max_cells
+        self.prompt_mode, self.label_mode = prompt_mode, label_mode
+        self.prompt_group_size = prompt_group_size
 
     def _clock(self):
         if self.device.type == "cuda":
@@ -747,20 +802,64 @@ class SlotDetector:
             ]
         return out
 
-    def prompt_groups(self, phrases):
-        """Token ids of each prompt to run: None for a head trained without prompts;
-        otherwise the requested categories the head knows, in groups no larger than it
-        was trained on."""
-        if self.prompting is None:
-            return [None]
-        known = [p for p in dict.fromkeys(phrases) if p in self.vocabulary]
-        size = self.prompting["max_categories"]
-        return [
-            torch.tensor(
-                [[t for p in known[i : i + size] for t in self.vocabulary[p]]], device=self.device
+    def _effective_prompt_mode(self):
+        if self.prompt_mode != "auto":
+            return self.prompt_mode
+        return "none" if self.prompting is None else "blocks"
+
+    def prompt_runs(self, phrases):
+        """Each decoding pass as (prompt_ids, known_tokens, target_phrases)."""
+        mode = self._effective_prompt_mode()
+        unique = list(dict.fromkeys(phrases))
+        if mode == "none":
+            if self.label_mode == "prompt":
+                raise ValueError("label_mode='prompt' requires a single-phrase prompt mode")
+            return [(None, None, unique)]
+        if mode == "blocks":
+            if self.prompt_mode == "auto" and self.label_mode == "vocabulary":
+                items = [p for p in unique if p in self.vocabulary]
+                encoded = {p: self.vocabulary[p] for p in items}
+            else:
+                items = unique
+                encoded = {
+                    p: encode_phrase(self.inner.tokenizer, p, self.head.label_tokens, self.eos_id)
+                    for p in items
+                }
+            size = self.prompt_group_size or (
+                self.prompting["max_categories"] if self.prompting else 12
             )
-            for i in range(0, len(known), size)
-        ]
+            if self.label_mode == "prompt" and size != 1:
+                raise ValueError(
+                    "label_mode='prompt' with prompt_mode='blocks' requires prompt_group_size=1"
+                )
+            return [
+                (
+                    torch.tensor(
+                        [[t for p in items[i : i + size] for t in encoded[p]]], device=self.device
+                    ),
+                    None,
+                    items[i : i + size],
+                )
+                for i in range(0, len(items), size)
+            ]
+        if mode == "detect":
+            template = self.inner.config.tokenizer.templates["detect"]
+            runs = []
+            for p in unique:
+                ids = (
+                    template["prefix"]
+                    + self.inner.tokenizer.encode(" " + p).ids
+                    + template["suffix"]
+                )
+                runs.append((torch.tensor([ids], device=self.device), None, [p]))
+            return runs
+        if mode == "reveal":
+            runs = []
+            for p in unique:
+                toks = encode_phrase(self.inner.tokenizer, p, self.head.label_tokens, self.eos_id)
+                runs.append((None, torch.tensor(toks, device=self.device, dtype=torch.long), [p]))
+            return runs
+        raise ValueError(f"Unknown prompt mode {mode!r}")
 
     def _encode(self, images):
         """Image embeddings [len(images), 729, D]: every image's crops go through the
@@ -782,37 +881,96 @@ class SlotDetector:
             embeddings.append(self.inner._vis_proj(out[0], rebuilt))
         return torch.stack(embeddings)
 
-    def _decode(self, embeddings, prompt):
-        """Every slot of each view [B] under one prompt: corners in [0, 1] of that view,
-        label and confidences."""
-        if prompt is not None:
-            prompt = prompt.expand(embeddings.size(0), -1)
-        cache = image_cache(
-            self.inner,
-            self.functions,
-            embeddings,
-            prompt,
-            pool=self.prefix_pool,
-            adapters=self.head.prefix_adapters,
-        )
-        objectness, boxes, tokens, confidence = sample(
+    def _decode(self, embeddings, prompt, known_tokens=None, target_phrases=(), cache=None):
+        """Every slot of each view [B] under one prompt or revealed label: corners in
+        [0, 1] of that view, label and confidences."""
+        if cache is None:
+            if prompt is not None:
+                prompt = prompt.expand(embeddings.size(0), -1)
+            cache = image_cache(
+                self.inner,
+                self.functions,
+                embeddings,
+                prompt,
+                pool=self.prefix_pool,
+                adapters=self.head.prefix_adapters,
+            )
+        known = None
+        if known_tokens is not None:
+            batch, slots = embeddings.size(0), self.head.slots
+            reveal = torch.zeros(
+                (batch, slots, self.head.width), dtype=torch.bool, device=self.device
+            )
+            reveal[:, :, COORDINATES:] = True
+            bins = torch.zeros((batch, slots, 4), dtype=torch.long, device=self.device)
+            tokens_in = known_tokens[None, None, :].expand(batch, slots, -1)
+            known = (reveal, bins, tokens_in)
+        need_logits = self.label_mode == "score"
+        sampled = sample(
             self.head,
             self.inner.text,
             self.inner.region,
             cache,
             self.functions.apply_rotary_emb,
             self.steps,
+            known=known,
+            return_logits=need_logits,
         )
+        if need_logits:
+            objectness, boxes, tokens, confidence, logits = sampled
+        else:
+            objectness, boxes, tokens, confidence = sampled
+            logits = None
         objectness = objectness.sigmoid()
         box_confidence = confidence[..., :COORDINATES].min(-1).values
-        label_confidence = confidence[..., COORDINATES:].prod(-1)
+        if self.label_mode == "vocabulary":
+            label_confidence = confidence[..., COORDINATES:].prod(-1)
+            per_view_names = [
+                decode_names(tokens[b], self.vocabulary) for b in range(embeddings.size(0))
+            ]
+        elif self.label_mode == "open":
+            label_confidence = confidence[..., COORDINATES:].prod(-1)
+            phrase_vocab = {
+                p: encode_phrase(self.inner.tokenizer, p, self.head.label_tokens, self.eos_id)
+                for p in target_phrases
+            }
+            per_view_names = [
+                decode_names(tokens[b], phrase_vocab) for b in range(embeddings.size(0))
+            ]
+        elif self.label_mode == "score":
+            if target_phrases:
+                phrase_tokens = torch.tensor(
+                    [
+                        encode_phrase(self.inner.tokenizer, p, self.head.label_tokens, self.eos_id)
+                        for p in target_phrases
+                    ],
+                    device=self.device,
+                    dtype=torch.long,
+                )
+                best_prob, best_idx = score_phrases(logits, phrase_tokens).max(-1)
+                label_confidence = best_prob
+                per_view_names = [
+                    [target_phrases[idx] for idx in best_idx[b].tolist()]
+                    for b in range(embeddings.size(0))
+                ]
+            else:
+                label_confidence = torch.zeros_like(objectness)
+                per_view_names = [[None] * self.head.slots for _ in range(embeddings.size(0))]
+        elif self.label_mode == "prompt":
+            label_confidence = torch.ones_like(objectness)
+            per_view_names = [
+                [target_phrases[0]] * self.head.slots for _ in range(embeddings.size(0))
+            ]
+        else:
+            raise ValueError(f"Unknown label mode {self.label_mode!r}")
         score = SLOT_SCORES[self.score](
             objectness, label_confidence, box_confidence, self.box_power
         ).tolist()
         corners = to_corners(boxes).clamp(0, 1).tolist()
         views = []
-        for b in range(embeddings.size(0)):
-            names = decode_names(tokens[b], self.vocabulary)
+        record_raw = self.all_slots and self.label_mode != "vocabulary"
+        for b, names in enumerate(per_view_names):
+            raw = decode_text(tokens[b], self.inner.tokenizer, self.eos_id) if record_raw else None
             views.append(
                 [
                     {
@@ -823,6 +981,7 @@ class SlotDetector:
                         "box_confidence": box_confidence[b, k].item(),
                         "label_confidence": label_confidence[b, k].item(),
                     }
+                    | ({"raw_label": raw[k]} if raw is not None else {})
                     for k in range(len(names))
                 ]
             )
@@ -837,8 +996,23 @@ class SlotDetector:
         embeddings = self._encode(crops)
         encoded = self._clock()
         per_view = [[] for _ in views]
-        for prompt in self.prompt_groups(phrases):
-            for index, slots in enumerate(self._decode(embeddings, prompt)):
+        runs = self.prompt_runs(phrases)
+        shared_cache = (
+            image_cache(
+                self.inner,
+                self.functions,
+                embeddings,
+                None,
+                pool=self.prefix_pool,
+                adapters=self.head.prefix_adapters,
+            )
+            if self._effective_prompt_mode() == "reveal" and runs
+            else None
+        )
+        for prompt, known_tokens, target_phrases in runs:
+            for index, slots in enumerate(
+                self._decode(embeddings, prompt, known_tokens, target_phrases, cache=shared_cache)
+            ):
                 per_view[index] += slots
         decoded = self._clock()
         candidates = []

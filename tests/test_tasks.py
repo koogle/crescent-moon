@@ -270,3 +270,26 @@ def test_generated_scene_fills_the_template_and_agrees_in_number():
     prompt, asked = scene(settings, random.Random(0))
     assert set(asked) <= {"oven", "sink"}
     assert prompt.startswith("A sketch of two old ") and not prompt.endswith(" ")
+
+
+def test_rename_queries_renames_and_optionally_drops_unmatched():
+    from crescent_moon.tasks import rename_queries
+
+    samples = [
+        {
+            "image_id": 1,
+            "queries": [
+                {"phrase": "couch", "boxes": [[0, 0, 1, 1]]},
+                {"phrase": "cup", "boxes": [[1, 1, 2, 2]]},
+            ],
+        },
+        {
+            "image_id": 2,
+            "queries": [{"phrase": "cup", "boxes": [[0, 0, 2, 2]]}],
+        },
+    ]
+    kept = rename_queries(samples, {"couch": "sofa"}, keep_unrenamed=True)
+    assert [q["phrase"] for q in kept[0]["queries"]] == ["sofa", "cup"]
+    assert len(kept) == 2
+    only = rename_queries(samples, {"couch": "sofa"}, keep_unrenamed=False)
+    assert len(only) == 1 and [q["phrase"] for q in only[0]["queries"]] == ["sofa"]

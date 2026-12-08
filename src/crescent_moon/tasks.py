@@ -436,3 +436,21 @@ def refcoco_m_samples(rows, images, seed):
             }
         )
     return samples
+
+
+def rename_queries(samples, rename, keep_unrenamed=True):
+    """Rename query phrases using `rename` ({old: new}), for synonym checks on existing
+    benchmarks. When `keep_unrenamed` is False, queries not in `rename` (and images left
+    with no queries) are dropped."""
+    out = []
+    for sample in samples:
+        queries = []
+        for query in sample["queries"]:
+            phrase = query["phrase"]
+            if phrase in rename:
+                queries.append(query | {"phrase": rename[phrase]})
+            elif keep_unrenamed:
+                queries.append(query)
+        if queries:
+            out.append(sample | {"queries": queries})
+    return out
